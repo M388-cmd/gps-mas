@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>GeoMig Live</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.css" />
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary-color: #4a90e2;
+            --secondary-color: #50e3c2;
+            --light-bg: #f8f9fa;
+            --dark-bg: #1a232e;
+            --text-light: #ffffff;
+            --text-dark: #343a40;
+            --border-color: #dee2e6;
+            --shadow-color: rgba(0, 0, 0, 0.1);
+            --error-color: #e74c3c;
+        }
+
+        body, html {
+            height: 100%;
+            margin: 0;
+            font-family: 'Roboto', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            overflow: hidden;
+            background-color: var(--light-bg);
+            font-size: 16px;
+        }
+
+        #app-container { display: flex; width: 100%; height: 100vh; }
+        #sidebar {
+            width: clamp(300px, 25vw, 380px);
+            padding: 1.5rem;
+            box-sizing: border-box;
+            overflow-y: auto;
+            background-color: var(--light-bg);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.3s ease-in-out, width 0.3s ease-in-out, padding 0.3s ease-in-out;
+            z-index: 1001;
+        }
+        #sidebar.hidden {
+            transform: translateX(-100%);
+            padding: 0;
+            width: 0;
+            border-right: none;
+        }
+        #sidebar h2 {
+            color: var(--text-dark);
+            border-bottom: 3px solid var(--primary-color);
+            padding-bottom: 0.6rem;
+            margin-top: 0;
+            font-weight: 700;
+            font-size: clamp(1.4rem, 2.5vw, 1.7rem);
+            display: flex;
+            align-items: center;
+        }
+        .control-group { margin-block: 1.2rem; }
+        .control-group p { color: var(--text-dark); font-size: 0.9em; }
+        input[type="text"], select {
+            width: 100%;
+            padding: 0.8rem 1rem;
+            margin-bottom: 0.8rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 1em;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        input[type="text"]:focus, select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.2);
+        }
+        button.primary-btn {
+            position: relative;
+            background: linear-gradient(45deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            padding: 0.8rem 1rem;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            margin-bottom: 0.5rem;
+            font-size: 1.1em;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            box-shadow: 0 4px 15px var(--shadow-color);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        button.primary-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15); }
+        button.primary-btn:active { transform: translateY(0); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1); }
+        button.primary-btn:disabled { background: #bdc3c7; cursor: not-allowed; }
+        #route-summary { margin-top: 1rem; padding: 1rem; background-color: #e9ecef; border-radius: 8px; font-size: 0.95em; }
+        #map { flex-grow: 1; height: 100%; background: #aadaff; z-index: 5; }
+        #navigation-ui {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1000;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+        #navigation-ui:not(.hidden) { opacity: 1; pointer-events: auto; }
+        .hidden { display: none !important; }
+        .nav-top-bar, .nav-bottom-bar {
+            background: rgba(26, 35, 46, 0.85);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            color: var(--text-light);
+            position: absolute;
+            left: 1rem; right: 1rem;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .nav-top-bar { top: 1rem; padding: 1rem 1.2rem; display: flex; align-items: center; }
+        .turn-icon { font-size: clamp(2.8em, 8vw, 3.5em); margin-right: 1.2rem; }
+        .instruction-text h3 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.4rem); font-weight: 400; opacity: 0.9; }
+        .instruction-text p { margin: 0.3rem 0 0; font-size: clamp(1.6rem, 5vw, 2rem); font-weight: 700; }
+        .nav-bottom-bar { bottom: 1rem; padding: 1rem; display: flex; justify-content: space-around; align-items: center; flex-wrap: wrap; }
+        .info-box { text-align: center; margin: 0.5rem 0.8rem; }
+        .info-box .value { font-size: clamp(1.6rem, 5vw, 2.2rem); font-weight: 700; }
+        .info-box .unit { font-size: clamp(0.8rem, 2vw, 0.9rem); font-weight: 400; opacity: 0.8; text-transform: uppercase; }
+        .speed-limit {
+            border: 4px solid white; border-radius: 50%;
+            width: clamp(60px, 15vw, 70px); height: clamp(60px, 15vw, 70px);
+            display: flex; justify-content: center; align-items: center;
+            font-size: clamp(1.5rem, 4vw, 2rem); font-weight: bold;
+            background: red; color: white; box-shadow: 0 0 15px red;
+        }
+        #exit-nav-btn {
+            position: absolute; bottom: 9rem; right: 1.2rem;
+            width: 55px; height: 55px; border-radius: 50%;
+            background: #e74c3c; color: white;
+            font-size: 1.8em; font-weight: bold;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3); border: 2px solid white;
+            transition: transform 0.2s, background-color 0.2s; cursor: pointer;
+        }
+        #exit-nav-btn:hover { transform: scale(1.1); background-color: #c0392b; }
+        .leaflet-routing-container { display: none; }
+        .user-marker { transition: transform 0.2s ease-out; }
+
+        /* --- Spinner --- */
+        .spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 1s ease-in-out infinite;
+            margin-left: 10px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* --- Toast Notifications --- */
+        #toast-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 2000;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+        }
+        .toast {
+            background-color: var(--dark-bg);
+            color: var(--text-light);
+            padding: 15px 20px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            opacity: 0;
+            transform: translateX(100%);
+            transition: all 0.4s ease;
+        }
+        .toast.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+        .toast.error {
+            background-color: var(--error-color);
+        }
+
+        @media (max-width: 768px) {
+            #sidebar { width: 100%; max-height: 50vh; border-right: none; border-bottom: 1px solid var(--border-color); }
+            #app-container { flex-direction: column; }
+            #map { width: 100%; flex-grow: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <div id="sidebar">
+            <h2><img src="icono.png" alt="map icon" style="width: 30px; height: 30px; vertical-align: middle; margin-right: 10px;">Miguel Maps</h2>
+            <div id="route-planner" class="control-group">
+                <p><strong>Origen:</strong> Mi ubicación actual</p>
+                <input type="hidden" id="start-input">
+                <input type="text" id="end-input" placeholder="Elige tu destino...">
+                <select id="travel-mode">
+                    <option value="car">Coche</option>
+                    <option value="foot">A pie</option>
+                    <option value="bike">Bicicleta</option>
+                </select>
+                <button id="calculate-route-btn" class="primary-btn" onclick="GeoMigApp.navigation.calculateRoute()">
+                    <span class="btn-text"><strong>Buscar Ruta</strong></span>
+                </button>
+                <div id="route-summary"></div>
+            </div>
+        </div>
+        <div id="map"></div>
+        <div id="navigation-ui" class="hidden">
+            <div class="nav-top-bar">
+                <div class="turn-icon" id="nav-turn-icon">➡️</div>
+                <div class="instruction-text">
+                    <p id="nav-distance-to-turn">-- m</p>
+                    <h3 id="nav-instruction-text">Iniciando navegación...</h3>
+                </div>
+            </div>
+            <div class="nav-bottom-bar">
+                <div class="info-box"><div class="speed-limit" id="nav-speed-limit">--</div><div class="unit">km/h</div></div>
+                <div class="info-box"><div class="value" id="nav-current-speed">0</div><div class="unit">km/h</div></div>
+                <div class="info-box"><div class="value" id="nav-eta">--:--</div><div class="unit">Llegada</div></div>
+                <div class="info-box"><div class="value" id="nav-remaining-dist">--</div><div class="unit">km restantes</div></div>
+            </div>
+            <button id="exit-nav-btn" onclick="GeoMigApp.navigation.stop()">X</button>
+        </div>
+    </div>
+    <div id="toast-container"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+    <script src="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.js"></script>
+
+    <script>
+    /**
+     * @file Contiene toda la lógica para la aplicación de navegación GPS GeoMig.
+     * @author Gemini
+     * @version 2.0.0
+     */
+
+    /**
+     * Objeto principal que encapsula toda la aplicación para evitar la contaminación del scope global.
+     * @namespace GeoMigApp
+     */
+    const GeoMigApp = {
+        /**
+         * Configuración y constantes de la aplicación.
+         * @memberof GeoMigApp
+         */
+        config: {
+            GPS_FILTER_METERS: 50,
+            STREET_CHECK_INTERVAL_MS: 10000,
+            OFF_ROUTE_THRESHOLD_METERS: 50,
+            NEAR_TURN_THRESHOLD_METERS: 50,
+            INITIAL_MAP_ZOOM: 13,
+            LOCATION_FOUND_ZOOM: 16,
+            NAVIGATION_ZOOM: 18,
+            DEFAULT_LAT_LNG: [40.416775, -3.703790],
+        },
+
+        /**
+         * Almacena el estado dinámico de la aplicación.
+         * @memberof GeoMigApp
+         */
+        state: {
+            map: null,
+            routingControl: null,
+            userMarker: null,
+            destinationMarker: null,
+            currentLocationLatLng: null,
+            navigationActive: false,
+            routeData: null,
+            currentStepIndex: 0,
+            watcherId: null,
+            currentStreetName: '',
+            lastStreetCheckTimestamp: 0,
+        },
+
+        /**
+         * Almacena referencias a elementos clave del DOM.
+         * @memberof GeoMigApp
+         */
+        ui: {},
+
+        /**
+         * Punto de entrada principal de la aplicación.
+         * Se llama cuando el DOM está completamente cargado.
+         */
+        init() {
+            this.uiManager.cacheDOMElements();
+            this.mapManager.initialize();
+            this.location.getCurrent(true);
+        },
+
+        /**
+         * Gestiona todo lo relacionado con el mapa de Leaflet.
+         * @namespace
+         */
+        mapManager: {
+            initialize() {
+                GeoMigApp.state.map = L.map('map', { zoomControl: false }).setView(GeoMigApp.config.DEFAULT_LAT_LNG, GeoMigApp.config.INITIAL_MAP_ZOOM);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© OpenStreetMap contributors'
+                }).addTo(GeoMigApp.state.map);
+            },
+            updateUserMarker(latLng, heading) {
+                const icon = this.getIcon('user');
+                if (!GeoMigApp.state.userMarker) {
+                    GeoMigApp.state.userMarker = L.marker(latLng, { icon }).addTo(GeoMigApp.state.map);
+                } else {
+                    GeoMigApp.state.userMarker.setLatLng(latLng);
+                    if (heading !== null && heading !== undefined) {
+                        const markerElement = GeoMigApp.state.userMarker.getElement();
+                        if (markerElement) markerElement.style.rotate = `${heading}deg`;
+                    }
+                }
+            },
+            resetUserMarkerRotation() {
+                if (GeoMigApp.state.userMarker) {
+                    const markerElement = GeoMigApp.state.userMarker.getElement();
+                    if (markerElement) markerElement.style.rotate = '0deg';
+                }
+            },
+            addDestinationMarker(latLng) {
+                this.clearDestinationMarker();
+                const icon = this.getIcon('destination');
+                GeoMigApp.state.destinationMarker = L.marker(latLng, { icon }).addTo(GeoMigApp.state.map);
+            },
+            clearDestinationMarker() {
+                if (GeoMigApp.state.destinationMarker) {
+                    GeoMigApp.state.map.removeLayer(GeoMigApp.state.destinationMarker);
+                    GeoMigApp.state.destinationMarker = null;
+                }
+            },
+            clearRoute() {
+                if (GeoMigApp.state.routingControl) {
+                    GeoMigApp.state.map.removeControl(GeoMigApp.state.routingControl);
+                    GeoMigApp.state.routingControl = null;
+                }
+            },
+            getIcon(type) {
+                const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary-color').trim();
+                if (type === 'user') {
+                    return L.divIcon({
+                        html: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="36" height="36"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" fill="${primaryColor}"/><circle cx="12" cy="12" r="4" fill="white"/></svg>`,
+                        className: 'user-marker', iconSize: [36, 36], iconAnchor: [18, 18]
+                    });
+                }
+                if (type === 'destination') {
+                    return L.divIcon({
+                        html: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="40" height="40"><path fill="#000000" d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6h-5.6z"/></svg>`,
+                        className: 'destination-marker', iconSize: [40, 40], iconAnchor: [5, 38]
+                    });
+                }
+            }
+        },
+
+        /**
+         * Gestiona la lógica de navegación principal.
+         * @namespace
+         */
+        navigation: {
+            calculateRoute() {
+                GeoMigApp.uiManager.toggleLoading(true);
+                GeoMigApp.mapManager.clearRoute();
+                GeoMigApp.mapManager.clearDestinationMarker();
+                GeoMigApp.uiManager.updateRouteSummary('Calculando...');
+
+                const end = GeoMigApp.ui.endInput.value;
+                if (!GeoMigApp.state.currentLocationLatLng || !end) {
+                    GeoMigApp.uiManager.showToast("Por favor, elige un destino.", "error");
+                    GeoMigApp.uiManager.toggleLoading(false);
+                    return;
+                }
+
+                const geocoder = L.Control.Geocoder.nominatim();
+                geocoder.geocode(end, (results) => {
+                    const endLatLng = results && results.length > 0 ? L.latLng(results[0].center.lat, results[0].center.lng) : null;
+                    if (!endLatLng) {
+                        GeoMigApp.uiManager.showToast("No se pudo encontrar el destino.", "error");
+                        GeoMigApp.uiManager.toggleLoading(false);
+                        return;
+                    }
+
+                    GeoMigApp.mapManager.addDestinationMarker(endLatLng);
+                    const routeColor = getComputedStyle(document.documentElement).getPropertyValue('--primary-color').trim();
+                    GeoMigApp.state.routingControl = L.Routing.control({
+                        waypoints: [GeoMigApp.state.currentLocationLatLng, endLatLng],
+                        router: L.Routing.osrmv1({ profile: GeoMigApp.ui.travelMode.value, language: 'es' }),
+                        show: false, addWaypoints: false, createMarker: () => null,
+                        lineOptions: { styles: [{ color: routeColor, opacity: 0.8, weight: 8 }] }
+                    }).on('routesfound', e => {
+                        const route = e.routes[0];
+                        GeoMigApp.state.routeData = route;
+                        const summary = `<strong>Distancia:</strong> ${(route.summary.totalDistance / 1000).toFixed(1)} km<br>
+                                         <strong>Tiempo:</strong> ${Math.round(route.summary.totalTime / 60)} min<br><br>
+                                         <button class="primary-btn" onclick="GeoMigApp.navigation.start()"><strong>Iniciar</strong></button>`;
+                        GeoMigApp.uiManager.updateRouteSummary(summary);
+                        GeoMigApp.uiManager.toggleLoading(false);
+                    }).on('routingerror', () => {
+                        GeoMigApp.uiManager.showToast("No se pudo calcular la ruta.", "error");
+                        GeoMigApp.uiManager.toggleLoading(false);
+                    }).addTo(GeoMigApp.state.map);
+                });
+            },
+
+            start() {
+                if (!GeoMigApp.state.routeData) { GeoMigApp.uiManager.showToast("Primero calcula una ruta.", "error"); return; }
+                
+                GeoMigApp.state.navigationActive = true;
+                GeoMigApp.state.currentStepIndex = 0;
+                GeoMigApp.uiManager.showNavView();
+                
+                const startLatLng = GeoMigApp.state.currentLocationLatLng || GeoMigApp.state.routeData.waypoints[0].latLng;
+                GeoMigApp.state.map.setView(startLatLng, GeoMigApp.config.NAVIGATION_ZOOM);
+                
+                // Initial UI update for navigation metrics and instructions
+                GeoMigApp.uiManager.updateNavMetrics(0); // Initial speed 0
+                const initialInstruction = GeoMigApp.state.routeData.instructions[0];
+                GeoMigApp.uiManager.updateInstructionText(
+                    initialInstruction.text,
+                    GeoMigApp.state.currentLocationLatLng.distanceTo(L.latLng(GeoMigApp.state.routeData.coordinates[initialInstruction.index].lat, GeoMigApp.state.routeData.coordinates[initialInstruction.index].lng)),
+                    GeoMigApp.utils.getTurnIcon(initialInstruction.type)
+                );
+                GeoMigApp.uiManager.updateETAMetrics(
+                    GeoMigApp.state.routeData.summary.totalDistance,
+                    GeoMigApp.state.routeData.summary.totalDistance, // totalDist for ETA calculation
+                    GeoMigApp.state.routeData.summary.totalTime
+                );
+
+                GeoMigApp.utils.speak(`Iniciando ruta hacia ${GeoMigApp.ui.endInput.value || 'tu destino'}.`);
+
+                if (GeoMigApp.state.watcherId) navigator.geolocation.clearWatch(GeoMigApp.state.watcherId);
+                GeoMigApp.state.watcherId = navigator.geolocation.watchPosition(this.update.bind(this), this.handleError, {
+                    enableHighAccuracy: true, timeout: 5000, maximumAge: 0
+                });
+            },
+
+            stop() {
+                if (GeoMigApp.state.watcherId) navigator.geolocation.clearWatch(GeoMigApp.state.watcherId);
+                GeoMigApp.state.navigationActive = false;
+                GeoMigApp.mapManager.clearRoute();
+                GeoMigApp.mapManager.clearDestinationMarker();
+                GeoMigApp.mapManager.resetUserMarkerRotation();
+                GeoMigApp.uiManager.showPlanningView();
+                GeoMigApp.uiManager.updateRouteSummary('');
+                if (GeoMigApp.state.currentLocationLatLng) {
+                    GeoMigApp.state.map.setView(GeoMigApp.state.currentLocationLatLng, GeoMigApp.config.LOCATION_FOUND_ZOOM);
+                }
+            },
+
+            update(position) {
+                const { latitude, longitude, speed, heading } = position.coords;
+                const newLatLng = L.latLng(latitude, longitude);
+
+                if (GeoMigApp.state.currentLocationLatLng && newLatLng.distanceTo(GeoMigApp.state.currentLocationLatLng) < GeoMigApp.config.GPS_FILTER_METERS) return;
+
+                GeoMigApp.state.currentLocationLatLng = newLatLng;
+                GeoMigApp.mapManager.updateUserMarker(newLatLng, heading);
+                GeoMigApp.state.map.panTo(newLatLng);
+
+                const now = Date.now();
+                if (now - GeoMigApp.state.lastStreetCheckTimestamp > GeoMigApp.config.STREET_CHECK_INTERVAL_MS) {
+                    GeoMigApp.state.lastStreetCheckTimestamp = now;
+                    this.checkStreetChange(newLatLng);
+                }
+
+                GeoMigApp.uiManager.updateNavMetrics(speed);
+                if (this.checkOffRoute()) {
+                    GeoMigApp.utils.speak("Te has desviado. Recalculando...");
+                    this.calculateRoute();
+                    return;
+                }
+                this.updateInstructions();
+            },
+
+            updateInstructions() {
+                const route = GeoMigApp.state.routeData;
+                const instructions = route.instructions;
+                let currentStep = instructions[GeoMigApp.state.currentStepIndex];
+
+                // Ensure currentStep is valid
+                if (!currentStep) {
+                    GeoMigApp.utils.speak("Has llegado a tu destino.");
+                    this.stop();
+                    return;
+                }
+
+                const nextTurnLatLng = L.latLng(route.coordinates[currentStep.index].lat, route.coordinates[currentStep.index].lng);
+                const distanceToTurn = GeoMigApp.state.currentLocationLatLng.distanceTo(nextTurnLatLng);
+
+                GeoMigApp.uiManager.updateInstructionText(currentStep.text, distanceToTurn, GeoMigApp.utils.getTurnIcon(currentStep.type));
+
+                // Calculate remaining distance more accurately
+                let remainingDist = distanceToTurn;
+                for (let i = GeoMigApp.state.currentStepIndex + 1; i < instructions.length; i++) {
+                    remainingDist += instructions[i].distance;
+                }
+
+                // Calculate remaining time based on remaining distance and average speed
+                const averageSpeedMps = route.summary.totalDistance / route.summary.totalTime; // m/s
+                const remainingTimeSeconds = remainingDist / averageSpeedMps;
+
+                GeoMigApp.uiManager.updateETAMetrics(remainingDist, route.summary.totalDistance, remainingTimeSeconds);
+
+                if (distanceToTurn < GeoMigApp.config.NEAR_TURN_THRESHOLD_METERS) {
+                    GeoMigApp.utils.speak("Ahora, " + currentStep.text);
+                    if (GeoMigApp.state.currentStepIndex < instructions.length - 1) {
+                        GeoMigApp.state.currentStepIndex++;
+                    } else {
+                        GeoMigApp.utils.speak("Has llegado a tu destino.");
+                        this.stop();
+                    }
+                }
+            },
+
+            checkOffRoute() {
+                const routePoints = GeoMigApp.state.routeData.coordinates;
+                for (let i = 0; i < routePoints.length; i++) {
+                    if (GeoMigApp.state.currentLocationLatLng.distanceTo(routePoints[i]) < GeoMigApp.config.OFF_ROUTE_THRESHOLD_METERS) return false;
+                }
+                return true;
+            },
+
+            async checkStreetChange(latLng) {
+                try {
+                    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latLng.lat}&lon=${latLng.lng}&zoom=18&accept-language=es`;
+                    const response = await fetch(url);
+                    if (!response.ok) return;
+                    const data = await response.json();
+                    const newStreet = data.address?.road || data.address?.pedestrian || '';
+                    if (newStreet && newStreet !== GeoMigApp.state.currentStreetName) {
+                        GeoMigApp.state.currentStreetName = newStreet;
+                        GeoMigApp.utils.speak(`Entrando en ${newStreet}`);
+                    }
+                } catch (error) { console.error("Error en geocoding inverso:", error); }
+            },
+
+            handleError(error) {
+                GeoMigApp.uiManager.showToast("Error de navegación: " + error.message, "error");
+                GeoMigApp.navigation.stop();
+            }
+        },
+
+        location: {
+            getCurrent(isInitialLoad = false) {
+                navigator.geolocation.getCurrentPosition(
+                    pos => {
+                        const latLng = L.latLng(pos.coords.latitude, pos.coords.longitude);
+                        GeoMigApp.state.currentLocationLatLng = latLng;
+                        GeoMigApp.state.map.setView(latLng, GeoMigApp.config.LOCATION_FOUND_ZOOM);
+                        GeoMigApp.mapManager.updateUserMarker(latLng);
+                        GeoMigApp.ui.startInput.value = "Mi ubicación actual";
+                    },
+                    err => {
+                        if (!isInitialLoad) GeoMigApp.uiManager.showToast("Error al obtener ubicación: " + err.message, "error");
+                        console.warn("Geolocation error: ", err.message);
+                    },
+                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                );
+            }
+        },
+
+        uiManager: {
+            cacheDOMElements() {
+                const ui = GeoMigApp.ui;
+                ui.sidebar = document.getElementById('sidebar');
+                ui.navigationUi = document.getElementById('navigation-ui');
+                ui.startInput = document.getElementById('start-input');
+                ui.endInput = document.getElementById('end-input');
+                ui.travelMode = document.getElementById('travel-mode');
+                ui.routeSummary = document.getElementById('route-summary');
+                ui.calculateRouteBtn = document.getElementById('calculate-route-btn');
+                ui.btnText = ui.calculateRouteBtn.querySelector('.btn-text');
+                ui.navTurnIcon = document.getElementById('nav-turn-icon');
+                ui.navDistanceToTurn = document.getElementById('nav-distance-to-turn');
+                ui.navInstructionText = document.getElementById('nav-instruction-text');
+                ui.navSpeedLimit = document.getElementById('nav-speed-limit');
+                ui.navCurrentSpeed = document.getElementById('nav-current-speed');
+                ui.navEta = document.getElementById('nav-eta');
+                ui.navRemainingDist = document.getElementById('nav-remaining-dist');
+                ui.toastContainer = document.getElementById('toast-container');
+            },
+            showNavView() {
+                GeoMigApp.ui.sidebar.classList.add('hidden');
+                GeoMigApp.ui.navigationUi.classList.remove('hidden');
+                GeoMigApp.state.map.invalidateSize();
+            },
+            showPlanningView() {
+                GeoMigApp.ui.sidebar.classList.remove('hidden');
+                GeoMigApp.ui.navigationUi.classList.add('hidden');
+                GeoMigApp.state.map.invalidateSize();
+            },
+            updateRouteSummary(html) {
+                GeoMigApp.ui.routeSummary.innerHTML = html;
+            },
+            updateNavMetrics(speed) {
+                const speedKmh = speed ? (speed * 3.6).toFixed(0) : 0;
+                GeoMigApp.ui.navCurrentSpeed.textContent = speedKmh;
+                GeoMigApp.ui.navSpeedLimit.textContent = "N/A";
+            },
+            updateInstructionText(text, distance, icon) {
+                GeoMigApp.ui.navDistanceToTurn.textContent = distance < 1000 ? `${distance.toFixed(0)} m` : `${(distance / 1000).toFixed(1)} km`;
+                GeoMigApp.ui.navInstructionText.textContent = text;
+                GeoMigApp.ui.navTurnIcon.innerHTML = icon;
+            },
+            updateETAMetrics(remainingDist, totalDist, totalTime) {
+                GeoMigApp.ui.navRemainingDist.textContent = (remainingDist / 1000).toFixed(1);
+                const remainingTime = totalTime * (remainingDist / totalDist);
+                const eta = new Date(Date.now() + remainingTime * 1000);
+                GeoMigApp.ui.navEta.textContent = `${eta.getHours().toString().padStart(2, '0')}:${eta.getMinutes().toString().padStart(2, '0')}`;
+            },
+            toggleLoading(isLoading) {
+                const btn = GeoMigApp.ui.calculateRouteBtn;
+                const text = GeoMigApp.ui.btnText;
+                if (isLoading) {
+                    btn.disabled = true;
+                    text.innerHTML = '<strong>Buscando...</strong><span class="spinner"></span>';
+                } else {
+                    btn.disabled = false;
+                    text.innerHTML = '<strong>Buscar Ruta</strong>';
+                }
+            },
+            showToast(message, type = 'info') {
+                const toast = document.createElement('div');
+                toast.className = `toast ${type}`;
+                toast.textContent = message;
+                GeoMigApp.ui.toastContainer.appendChild(toast);
+                setTimeout(() => {
+                    toast.classList.add('show');
+                }, 10);
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                    setTimeout(() => {
+                        toast.remove();
+                    }, 500);
+                }, 4000);
+            }
+        },
+
+        utils: {
+            speak(text) {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'es-ES';
+                    window.speechSynthesis.speak(utterance);
+                }
+            },
+            getTurnIcon(type) {
+                const icons = { 'Turn': '➡️', 'New name': '⬆️', 'Depart': '⬆️', 'Arrive': '🏁', 'Merge': '↗️', 'On ramp': '↗️', 'Off ramp': '↘️', 'Fork': '🍴', 'End of road': '🛑', 'Continue': '⬆️', 'Roundabout': '🔄', 'Rotary': '🔄', 'Roundabout turn': '🔄' };
+                const simpleType = type.replace(/right|left/i, '').trim();
+                if (/left/i.test(type)) return '⬅️';
+                if (/right/i.test(type)) return '➡️';
+                if (/slight left/i.test(type)) return '↖️';
+                if (/slight right/i.test(type)) return '↗️';
+                return icons[simpleType] || '⬆️';
+            }
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => GeoMigApp.init());
+    </script>
+</body>
+</html>
